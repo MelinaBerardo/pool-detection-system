@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Detección de Piscinas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-slate-900 text-white h-screen flex flex-col items-center justify-center">
+
+    <div class="text-center mb-12">
+        <h1 class="text-5xl font-bold mb-4 text-blue-400">
+            <i class="fa-solid fa-water"></i> Pool Detection System
+        </h1>
+        <p class="text-gray-400 text-xl">Selecciona una modalidad para comenzar</p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl w-full px-4">
+        
+        <a href="/api/visualize/historical"
+           class="group bg-slate-800 p-8 rounded-2xl border border-slate-700 hover:border-blue-500 hover:bg-slate-750 transition-all cursor-pointer flex flex-col items-center text-center shadow-lg hover:shadow-blue-500/20">
+            <div class="bg-blue-900/50 p-6 rounded-full mb-6 group-hover:scale-110 transition-transform">
+                <i class="fa-solid fa-map-location-dot text-5xl text-blue-400"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-2">Visualizar Datos Históricos</h2>
+            <p class="text-gray-400">Explora el mapa interactivo con las detecciones cargadas desde el archivo CSV ("últimos datos").</p>
+        </a>
+
+        <a href="/dashboard" 
+           class="group bg-slate-800 p-8 rounded-2xl border border-slate-700 hover:border-emerald-500 hover:bg-slate-750 transition-all cursor-pointer flex flex-col items-center text-center shadow-lg hover:shadow-emerald-500/20">
+            <div class="bg-emerald-900/50 p-6 rounded-full mb-6 group-hover:scale-110 transition-transform">
+                <i class="fa-solid fa-satellite-dish text-5xl text-emerald-400"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-2">Realizar Nuevas Detecciones</h2>
+            <p class="text-gray-400">Accede al panel de control para escanear bloques, procesar imágenes satelitales y generar nuevos datos.</p>
+        </a>
+
+    </div>
+
+    <footer class="absolute bottom-4 text-gray-600 text-sm">
+        Sistema de Teledetección &copy; 2025
+    </footer>
+</body>
+</html>

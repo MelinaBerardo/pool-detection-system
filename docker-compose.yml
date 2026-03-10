@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  pool-app:
+    container_name: pool_detection_system
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+      - ./resultados:/app/resultados
+    environment:
+      - FLASK_DEBUG=0
+    restart: unless-stopped
+    # Forza 1 trabajador y tiempo de espera infinito (0)
+    command: gunicorn --bind 0.0.0.0:5000 --workers 1 --timeout 0 app:app

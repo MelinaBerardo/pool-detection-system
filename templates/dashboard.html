@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PoolDetection - Río Cuarto</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div>
+        <a href="/" class="back-btn">⬅ Volver al Inicio</a>
+        <span style="font-size: 1.2em; font-weight: bold;"></span>
+    </div>
+        <header>
+            <div class="header-title">
+                <span style="font-size: 2rem;">🏊</span>
+                <div>
+                    <h1>Pool Detection</h1>
+                    <span class="project-badge">Zona: Río Cuarto</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button onclick="refreshSystem()">🔄 Reiniciar</button>
+                <button onclick="viewMap()">🗺️ Ver Mapa</button>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <div class="left-panel">
+                <div class="panel-title">1. Modo de Escaneo</div>
+                
+                <div class="mode-selector">
+                    <label class="mode-option">
+                        <input type="radio" name="scanMode" value="grid" checked onchange="toggleMode()">
+                        <span>📍 Grilla</span>
+                    </label>
+                    <label class="mode-option">
+                        <input type="radio" name="scanMode" value="barrios" onchange="toggleMode()">
+                        <span>🏘️ Barrio</span>
+                    </label>
+                    <label class="mode-option">
+                        <input type="radio" name="scanMode" value="manzanas" onchange="toggleMode()">
+                        <span>🍎 Manzana</span>
+                    </label>
+                </div>
+
+                <hr style="border: 0; border-top: 1px solid #eee; margin: 15px 0;">
+
+                <div id="mode-grid-info">
+                    <div class="info-box" style="background: #e0f2fe; border-left: 4px solid #0284c7; padding: 10px; border-radius: 4px;">
+                        <p><strong>Área Fija:</strong> Río Cuarto</p>
+                        <p><strong>División:</strong> 100 Bloques (10x10)</p>
+                        <small>Cubre toda la ciudad. Puedes seleccionar bloques individuales en el mapa.</small>
+                    </div>
+                    <br>
+                </div>
+
+                <div id="mode-shape-container" style="display: none;">
+                    <div class="form-group">
+                        <label id="shape-select-label">Seleccionar:</label>
+                        <select id="shape-scan-select" multiple size="8" style="height: 150px; width: 100%;">
+                            <option disabled>Cargando...</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="clearShapeSelection()" style="margin-top:5px; padding:5px;">
+                           ❌ Limpiar Selección
+                        </button>
+                    </div>
+                    <div class="layer-control">
+                        <input type="checkbox" id="show-layer-toggle" onchange="toggleShapeLayer()" checked>
+                        <label for="show-layer-toggle">Ver siluetas en mapa</label>
+                    </div>
+                </div>
+
+                <button id="action-btn" class="btn btn-primary" onclick="createBlocks()" style="margin-top: 20px;">
+                    📍 Generar Grilla
+                </button>
+                
+                <button class="btn btn-danger" onclick="clearBlocks()" style="margin-top: 10px;">
+                    🗑️ Limpiar Mapa
+                </button>
+            </div>
+
+            <div class="map-container">
+                <div id="map"></div>
+                <div style="position: absolute; top: 10px; right: 10px; z-index: 1000; background: white; padding: 5px; border-radius: 4px;">
+                    <input type="checkbox" id="toggle-labels" onchange="toggleBlockLabels()" checked>
+                    <label for="toggle-labels" style="font-size: 0.8rem;">Ver IDs Bloques</label>
+                </div>
+            </div>
+
+            <div class="right-panel">
+                <div class="blocks-panel">
+                    <div class="panel-title">2. Seleccionar Bloque</div>
+                    <div id="blocks-summary" style="color: #666; font-size: 0.85rem;">Sin bloques generados</div>
+                    <div class="blocks-list" id="blocks-list"></div>
+                </div>
+
+                <div class="scan-controls">
+                    <div class="panel-title">3. Ejecutar</div>
+
+                    <button id="scan-btn" class="btn btn-primary" onclick="startScan()" disabled>
+                        🔍 Escanear Bloque Seleccionado
+                    </button>
+
+                    <button id="scan-all-btn" class="btn btn-success" onclick="startScanAll()">
+                        🚀 Escanear TODOS los Bloques
+                    </button>
+                    
+                    <button id="stop-btn" class="btn btn-danger" onclick="stopScan()" disabled style="margin-top: 5px;">
+                        ⏹️ Detener
+                    </button>
+
+                    <div class="progress-panel" id="progress-panel">
+                        <div class="progress-bar"><div class="progress-fill" id="progress-fill">0%</div></div>
+                        <div id="progress-message" style="text-align:center; font-size:0.8rem;">...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="footer-stats">
+            <div class="stats-group">
+                <div class="stat"><b>Piscinas:</b> <span id="total-pools">0</span></div>
+                <div class="stat"><b>Bloques Listos:</b> <span id="completed-blocks">0</span></div>
+            </div>
+            <div>
+                <button class="btn" style="background:#8b5cf6; color:white;" onclick="runSpatialJoin()">🔗 Cruzar Catastro</button>
+                <button class="btn" style="background:#2563eb; color:white;" onclick="exportCompleteCSV()">💾 Descargar CSV</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script>
+        // VARIABLES GLOBALES
+        let map;
+        let blocksData = [];
+        let selectedBlockId = null;
+        let blockLayers = {}; 
+        let labelLayers = []; 
+        let detectionLayer = L.featureGroup();
+    
+        // Capas Visuales (Siluetas)
+        let shapeLayer = null; 
+        let scanInterval = null;
+        let allDetections = [];
+
+        // INICIO
+        window.onload = async function() {
+            initMap();
+            await loadBlocks(); 
+            toggleMode(); // Configurar vista inicial
+        };
+
+        function initMap() {
+            map = L.map('map').setView([-33.125, -64.35], 13);
+            L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+                maxZoom: 21, subdomains: ['mt0','mt1','mt2','mt3'], attribution: 'Google Satellite'
+            }).addTo(map);
+            detectionLayer.addTo(map);
+        }
+
+        // MODOS Y CAPAS
+        function toggleMode() {
+            const mode = document.querySelector('input[name="scanMode"]:checked').value;
+            const gridInfo = document.getElementById('mode-grid-info');
+            const shapeContainer = document.getElementById('mode-shape-container');
+            const btn = document.getElementById('action-btn');
+            const label = document.getElementById('shape-select-label');
+
+            // Limpiar capa visual al cambiar de modo
+            if(shapeLayer) map.removeLayer(shapeLayer);
+            shapeLayer = null;
+
+            if(mode === 'grid') {
+                gridInfo.style.display = 'block';
+                shapeContainer.style.display = 'none';
+                btn.innerText = '📍 Generar Grilla Río Cuarto';
+            } else {
+                gridInfo.style.display = 'none';
+                shapeContainer.style.display = 'block';
+            
+                if(mode === 'barrios') {
+                    label.innerText = 'Seleccionar Barrio(s):';
+                    btn.innerText = '🏘️ Preparar Barrio';
+                    loadList('barrios');
+                    loadLayer('barrios');
+                } else {
+                    label.innerText = 'Seleccionar Manzana(s):';
+                    btn.innerText = '🍎 Preparar Manzana';
+                    loadList('manzanas');
+                    loadLayer('manzanas');
+                }
+            }
+        }
+
+        async function loadList(type) {
+            const select = document.getElementById('shape-scan-select');
+            select.innerHTML = '<option disabled>Cargando...</option>';
+            try {
+                // Pide a la API /api/barrios/list o /api/manzanas/list
+                const res = await fetch(`/api/${type}/list`);
+                const data = await res.json();
+            
+                select.innerHTML = '';
+                // La API devuelve { barrios: [...] } o { manzanas: [...] }
+                const items = data[type] || []; 
+            
+                if(items.length === 0) {
+                    select.innerHTML = '<option disabled>No hay datos disponibles</option>';
+                    return;
+                }
+
+                items.forEach(item => {
+                    const op = document.createElement('option');
+                    op.value = item; 
+                    op.innerText = item;
+                    select.appendChild(op);
+               });
+            } catch(e) { 
+                console.error(e);
+                select.innerHTML = '<option disabled>Error cargando lista</option>'; 
+            }
+        }
+
+        async function loadLayer(type) {
+            const url = `/api/${type}/geojson`;
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+            
+                if(shapeLayer) map.removeLayer(shapeLayer);
+
+                shapeLayer = L.geoJSON(data, {
+                    style: (feature) => styleFeature(feature, type),
+                    onEachFeature: (f, l) => onFeatureInteract(f, l, type)
+                });
+
+                // Solo añadir si el checkbox está activo 
+                shapeLayer.addTo(map);
+
+            } catch(e) { console.error("Error capa", e); }
+        }
+
+        // INTERACCIÓN Y ESTILO (FIX AMARILLO)
+        function styleFeature(feature, type) {
+            const select = document.getElementById('shape-scan-select');
+        
+            // Determinar ID según el tipo de capa
+            const id = type === 'barrios' ? feature.properties.NOMBRE : feature.properties.MANZANA_ID;
+        
+            let isSelected = false;
+        
+            // FIX: Comparar siempre como String para evitar errores "2" vs 2
+            if(select) {
+                for(let opt of select.options) {
+                    if(String(opt.value) === String(id) && opt.selected) {
+                        isSelected = true;
+                        break;
+                    }
+                }
+            }
+
+            if(type === 'barrios') {
+                return {
+                    fillColor: isSelected ? '#f59e0b' : '#3b82f6', // Amarillo vs Azul
+                    weight: isSelected ? 3 : 1,
+                    color: isSelected ? '#b45309' : '#2563eb',
+                    fillOpacity: isSelected ? 0.5 : 0.1
+                };
+            } else {
+                // Estilo Manzanas
+                return {
+                     fillColor: isSelected ? '#ec4899' : '#10b981', // Rosa vs Verde
+                     weight: isSelected ? 3 : 1,
+                     color: isSelected ? '#be185d' : '#059669',
+                     fillOpacity: isSelected ? 0.6 : 0.2
+                };
+            }
+        }
+
+        function onFeatureInteract(feature, layer, type) {
+            const id = type === 'barrios' ? feature.properties.NOMBRE : feature.properties.MANZANA_ID;
+         
+            layer.bindTooltip(`${type==='manzanas'?'Mz: ':''}${id}`, {
+                permanent: false, direction: 'center', className: 'map-label'
+            });
+
+            layer.on('click', (e) => {
+                const select = document.getElementById('shape-scan-select');
+                let found = false;
+            
+                // Sincronizar Mapa -> Lista
+                for(let opt of select.options) {
+                    if(String(opt.value) === String(id)) {
+                        opt.selected = !opt.selected; // Invertir selección
+                        found = true;
+                        if(opt.selected) showToast(`Seleccionado: ${id}`, 'success');
+                        else showToast(`Desmarcado: ${id}`, 'info');
+                        break;
+                    }
+                }
+            
+                if(found && shapeLayer) {
+                    shapeLayer.resetStyle(e.target); // Refrescar color
+                } else {
+                    showToast(`El elemento "${id}" no está en la lista`, 'error');
+                }
+            });
+        
+            layer.on('mouseover', e => {
+                e.target.setStyle({ weight: 4, fillOpacity: 0.8, color: '#ffffff' });
+            });
+        
+            layer.on('mouseout', e => {
+                if(shapeLayer) shapeLayer.resetStyle(e.target);
+            });
+        }
+
+        function clearShapeSelection() {
+            document.getElementById('shape-scan-select').selectedIndex = -1;
+            if(shapeLayer) shapeLayer.eachLayer(l => shapeLayer.resetStyle(l));
+        }
+
+        // CREAR BLOQUES
+        async function createBlocks() {
+            const mode = document.querySelector('input[name="scanMode"]:checked').value;
+            showToast('Procesando...', 'info');
+
+            if(mode === 'grid') {
+                try {
+                    const res = await fetch('/api/blocks/create', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+                    });
+                    handleResponse(res, mode);
+                } catch(e) { showToast('Error red', 'error'); }
+            } else {
+                const select = document.getElementById('shape-scan-select');
+                const selected = Array.from(select.selectedOptions).map(o => o.value);
+            
+                if(!selected.length) return showToast('Selecciona al menos uno', 'error');
+            
+                // Mapeo 'barrios' -> 'barrio', 'manzanas' -> 'manzana'
+                const type = mode === 'barrios' ? 'barrio' : 'manzana';
+            
+                try {
+                    const res = await fetch('/api/blocks/create-by-shape', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ names: selected, type: type })
+                    });
+                    handleResponse(res, mode);
+                } catch(e) { showToast('Error red', 'error'); }
+            }
+        }
+
+        async function handleResponse(res, mode) {
+            const data = await res.json();
+            if(data.success) {
+                showToast(`✅ Zona preparada`, 'success');
+                blocksData = data.blocks;
+                drawBlocks();
+                updateBlocksList();
+                if(mode !== 'grid' && blocksData.length === 1) selectBlock(blocksData[0].block_id);
+            } else {
+                showToast('Error: ' + data.error, 'error');
+            }
+        }
+
+        // DIBUJO BLOQUES Y DETECCIONES (Cuadrados)
+        function drawBlocks() {
+            Object.values(blockLayers).forEach(l => map.removeLayer(l));
+            labelLayers.forEach(l => map.removeLayer(l));
+            blockLayers = {}; labelLayers = [];
+
+            if (!blocksData.length) return;
+            const group = L.featureGroup();
+
+            blocksData.forEach(b => {
+                const bounds = [[b.lat_min, b.lon_min], [b.lat_max, b.lon_max]];
+                let color = b.status === 'completed' ? '#34d399' : (b.status==='scanning'?'#60a5fa':'#fbbf24');
+                if(b.status==='error') color='#ef4444';
+
+                const rect = L.rectangle(bounds, {color: color, weight: 1, fillOpacity: 0.1}).addTo(map);
+                rect.on('click', () => selectBlock(b.block_id));
+                blockLayers[b.block_id] = rect;
+                group.addLayer(rect);
+
+                const label = L.marker(rect.getBounds().getCenter(), {
+                    icon: L.divIcon({className: 'map-label', html: b.block_id, iconSize:[30,15]}),
+                    interactive: false
+                });
+                labelLayers.push(label);
+                if(document.getElementById('toggle-labels').checked) label.addTo(map);
+            });
+            map.fitBounds(group.getBounds());
+        }
+
+        function toggleBlockLabels() {
+            const show = document.getElementById('toggle-labels').checked;
+            labelLayers.forEach(l => show ? map.addLayer(l) : map.removeLayer(l));
+        }
+
+        function selectBlock(id) {
+            selectedBlockId = id;
+            document.querySelectorAll('.block-item').forEach(e=>e.classList.remove('selected'));
+            const el = document.getElementById(`blk-${id}`);
+            if(el) { el.classList.add('selected'); el.scrollIntoView({block:'center', behavior:'smooth'}); }
+        
+            Object.values(blockLayers).forEach(l=>l.setStyle({weight:1, fillOpacity:0.1}));
+            if(blockLayers[id]) blockLayers[id].setStyle({weight:3, fillOpacity:0.4});
+        
+            document.getElementById('scan-btn').disabled = false;
+        }
+
+        function updateBlocksList() {
+            const div = document.getElementById('blocks-list');
+            div.innerHTML = '';
+            const done = blocksData.filter(b=>b.status==='completed').length;
+            document.getElementById('blocks-summary').innerText = `Total: ${blocksData.length} | Completos: ${done}`;
+            document.getElementById('completed-blocks').innerText = done;
+
+            blocksData.forEach(b => {
+                const item = document.createElement('div');
+                item.id = `blk-${b.block_id}`;
+                item.className = `block-item ${b.status}`;
+                item.onclick = () => selectBlock(b.block_id);
+                let label = b.description ? `<b>#${b.block_id}</b> <small>(${b.description})</small>` : `<b>#${b.block_id}</b>`;
+                item.innerHTML = `${label} <small>${b.status}</small><br><span>🏊 ${b.pools_found||0}</span>`;
+                div.appendChild(item);
+            });
+        }
+
+        async function loadDetections() {
+            const res = await fetch('/api/detections/all');
+            const d = await res.json();
+            allDetections = d.detections || [];
+            document.getElementById('total-pools').innerText = allDetections.length;
+        
+            detectionLayer.clearLayers();
+        
+            allDetections.forEach(p => {
+                const color = p.confidence >= 0.85 ? '#10b981' : (p.confidence >= 0.7 ? '#f59e0b' : '#ef4444');
+            
+                // DIBUJAR CUADRADO SI HAY DATOS
+                if (p.bbox_geographic) {
+                    const bounds = [
+                        [p.bbox_geographic.north, p.bbox_geographic.west], 
+                        [p.bbox_geographic.south, p.bbox_geographic.east]
+                    ];
+                
+                    const rect = L.rectangle(bounds, {
+                        color: color, weight: 2, fillOpacity: 0.4
+                    }).addTo(detectionLayer);
+
+                    const area = p.area_m2 ? `${p.area_m2} m²` : 'N/A';
+                    rect.bindPopup(`<b>Piscina</b><br>Conf: ${(p.confidence*100).toFixed(0)}%<br>Área: ${area}<br>Bloque: ${p.block_id}`);
+                } else {
+                    L.circleMarker([p.lat, p.lon], {radius: 3, color: color}).addTo(detectionLayer);
+                }
+            });
+        }
+
+        // ESCANEO, PROGRESO Y UTILIDADES
+        async function loadBlocks() {
+            const res = await fetch('/api/blocks/list');
+            const d = await res.json();
+            if(d.blocks && d.blocks.length) { blocksData=d.blocks; drawBlocks(); updateBlocksList(); loadDetections(); }
+        }
+
+        async function startScan() {
+            if(!selectedBlockId) return;
+            initProg();
+            await fetch('/api/scan/start', {
+                method:'POST', 
+                headers:{'Content-Type':'application/json'}, 
+                body:JSON.stringify({block_id:selectedBlockId}) 
+            });
+            monitor();
+        }
+        
+        async function startScanAll() {
+             if(!confirm("¿Escanear TODO?")) return;
+             initProg();
+             await fetch('/api/scan/start-all', {
+                 method:'POST', 
+                 headers:{'Content-Type':'application/json'}, 
+                 body:JSON.stringify({}) 
+             });
+             monitor();
+        }
+
+        async function stopScan() { await fetch('/api/scan/stop', {method:'POST'}); }
+
+        function initProg() {
+            document.getElementById('progress-panel').style.display='block';
+            document.getElementById('scan-btn').disabled=true;
+            document.getElementById('scan-all-btn').disabled=true;
+            document.getElementById('stop-btn').disabled=false;
+        }
+
+        function monitor() {
+            if(scanInterval) clearInterval(scanInterval);
+    
+            scanInterval = setInterval(async ()=>{
+                try {
+                    const r = await fetch('/api/scan/progress');
+                    const p = await r.json();
+        
+                    const pct = parseFloat(p.percentage) || 0;
+                    const bar = document.getElementById('progress-fill');
+            
+                    // Actualizar barra visualmente
+                    bar.style.width = pct + '%';
+                    bar.innerText = Math.round(pct) + '%';
+                    document.getElementById('progress-message').innerText = p.message;
+            
+                    // Actualizar contadores en tiempo real si están disponibles
+                    if(p.pools_found !== undefined) {
+
+                    }
+
+                    // Solo detenemos el monitor si el backend dice explícitamente "finished: true"
+                    // O si el mensaje indica cancelación.
+                    const isFinished = p.finished === true || p.finished === 'true';
+            
+                    if(isFinished || p.message.includes('detenido') || p.message.includes('Error')) {
+                
+                        // Esperar un segundo para que el usuario vea el 100% final
+                        if (pct >= 100) {
+                            bar.style.width = '100%';
+                            bar.innerText = '100%';
+                        }
+
+                        clearInterval(scanInterval);
+                
+                        // Reactivar botones
+                        document.getElementById('scan-btn').disabled = false;
+                        document.getElementById('scan-all-btn').disabled = false;
+                        document.getElementById('stop-btn').disabled = true;
+                
+                        // Recargar datos finales
+                        loadBlocks();
+                        loadDetections();
+                
+                        if(p.message.includes('completado')) {
+                            showToast('Proceso finalizado correctamente', 'success');
+                        }
+                    }
+                } catch(e) {
+                    console.error("Error monitoreando:", e);
+                }
+            }, 1000);
+        }
+
+        async function runSpatialJoin() {
+            showToast('Cruzando datos...', 'info');
+            const r = await fetch('/api/detections/spatial-join', {method:'POST'});
+            const d = await r.json();
+            if(d.success) { showToast(`✅ ${d.total_updated} actualizados`, 'success'); loadDetections(); }
+            else showToast('Error', 'error');
+        }
+        function exportCompleteCSV() { window.location.href = '/api/detections/export-csv-complete'; }
+        function refreshSystem() { if(confirm("¿Reiniciar visualización?")) location.reload(); }
+        function viewMap() { window.open('/api/visualize/map', '_blank'); }
+        async function clearBlocks() { if(confirm("¿Borrar todo?")) { await fetch('/api/blocks/clear', {method:'POST'}); location.reload(); }}
+        function showToast(m,t) { const x=document.getElementById('toast'); x.className=`toast show ${t}`; x.innerText=m; setTimeout(()=>x.className='toast', 3000); }
+    </script>
+
+</body>
+</html>

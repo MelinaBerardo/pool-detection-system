@@ -1,0 +1,22 @@
+# Archivos de control de versiones
+.git
+.gitignore
+
+# Archivos compilados de Python y cache
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.env
+
+# Archivos del sistema y logs
+.DS_Store
+*.log
+
+# Resultados y datos temporales (Opcional: Si quieres que la imagen ya tenga los datos, borra la línea 'data/')
+resultados/
+# data/  <-- Descomenta esto si NO quieres copiar los shapefiles dentro de la imagen
+*.zip

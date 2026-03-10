@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualización Histórica - Río Cuarto</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+    <style>
+        body, html { height: 100%; margin: 0; display: flex; flex-direction: column; font-family: Arial, sans-serif; }
+        
+        /* Controles Superiores */
+        #controls { 
+            padding: 10px 20px; 
+            background: #f8f9fa; 
+            border-bottom: 1px solid #dee2e6; 
+            display: flex; 
+            align-items: center; 
+            justify-content: space-between; 
+            z-index: 1000; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .control-group { display: flex; align-items: center; gap: 10px; }
+
+        #map { flex: 1; z-index: 1; }
+        
+        /* Estilos de Botones e Inputs */
+        select { padding: 8px; border-radius: 4px; border: 1px solid #ccc; font-size: 14px; min-width: 200px; }
+        button { padding: 8px 15px; border-radius: 4px; border: none; cursor: pointer; font-size: 14px; transition: background 0.2s; }
+        
+        .btn-upload { background: #10b981; color: white; }
+        .btn-upload:hover { background: #059669; }
+        
+        .btn-delete { background: #ef4444; color: white; }
+        .btn-delete:hover { background: #dc2626; }
+        
+        .back-btn { background: #64748b; color: white; text-decoration: none; padding: 8px 15px; border-radius: 4px; font-size: 14px; }
+        .back-btn:hover { background: #475569; }
+
+        /* ESTILO DEL POPUP */
+        .info-box { padding: 5px; min-width: 230px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .info-box h3 { margin: 0 0 8px 0; color: #0284c7; border-bottom: 2px solid #e0f2fe; padding-bottom: 5px; font-size: 16px; }
+        .info-row { margin-bottom: 3px; font-size: 13px; color: #333; }
+        .info-label { font-weight: bold; color: #555; }
+        
+        .grid-catastro { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: #f8fafc; padding: 5px; border-radius: 4px; margin: 5px 0; border: 1px solid #e2e8f0; }
+        .cat-item { font-size: 12px; text-align: center; }
+        .cat-item b { color: #475569; display: block; font-size: 10px; text-transform: uppercase; }
+
+        .loader { 
+            border: 3px solid #f3f3f3; border-top: 3px solid #3498db; 
+            border-radius: 50%; width: 16px; height: 16px; 
+            animation: spin 1s linear infinite; display: none; 
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .barrio-label { background: transparent; border: none; box-shadow: none; font-weight: bold; color: #333; text-shadow: 1px 1px 0px #fff; }
+        .thick-wms img { filter: drop-shadow(1px 0 0 #06055E) drop-shadow(-1px 0 0 #06055E) drop-shadow(0 1px 0 #06055E) drop-shadow(0 -1px 0 #06055E); }
+    </style>
+</head>
+<body>
+
+<div id="controls">
+    <div class="control-group">
+        <a href="/" class="back-btn">⬅ Inicio</a>
+        <h2 style="margin:0; font-size: 1.2rem; color:#333;">Historial</h2>
+    </div>
+
+    <div class="control-group">
+        <label for="fileSelector">Datos:</label>
+        <select id="fileSelector" onchange="changeDataset()">
+            <option value="" disabled selected>Cargando lista...</option>
+        </select>
+        
+        <div id="loading" class="loader"></div>
+        <span id="contador" style="font-size: 0.9rem; font-weight: bold; color: #555;">0 piletas</span>
+
+        <input type="file" id="csvInput" accept=".csv" style="display: none;" onchange="uploadFile()">
+        <button class="btn-upload" onclick="document.getElementById('csvInput').click()">📂 Subir Nuevo</button>
+        
+        <button class="btn-delete" onclick="deleteDataset()">🗑️ Borrar</button>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4leaflet/1.0.2/proj4leaflet.min.js"></script>
+<script>
+    // --- MAPA E INICIALIZACIÓN ---
+    var map = L.map('map').setView([-33.122, -64.347], 13);
+    map.createPane('piletasPane'); map.getPane('piletasPane').style.zIndex = 550; 
+
+    // Capas Base
+    var googleSat = L.tileLayer('http://www.google.cn/maps/vt?lyrs=s@189&gl=cn&x={x}&y={y}&z={z}', { maxZoom: 21, attribution: 'Google' }).addTo(map);
+    var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: 'OSM' });
+
+    // WMS Red de Agua
+    var crsRioCuarto = new L.Proj.CRS('EPSG:22174', '+proj=tmerc +lat_0=-90 +lon_0=-63 +k=1 +x_0=4500000 +y_0=0 +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs', { resolutions: [8192, 4096, 2048, 1024, 512, 256, 128] });
+    var layerRedAgua = L.tileLayer.wms("/api/proxy/wms", { layers: 'Red de agua', format: 'image/png', transparent: true, version: '1.1.1', uppercase: true, crs: crsRioCuarto, className: 'thick-wms', maxZoom: 22, attribution: "Muni Río Cuarto" });
+
+    // Capas Vectoriales
+    var layerBarrios = L.geoJSON(null, { style: { color: "#ff7800", weight: 2, opacity: 0.8, fillOpacity: 0.05, dashArray: '5, 5' }, onEachFeature: (f, l) => { if (f.properties.NOMBRE) l.bindTooltip(f.properties.NOMBRE, {direction: 'center', className: 'barrio-label', permanent: false}); } });
+    var layerManzanas = L.geoJSON(null, { style: { color: "#ffff00", weight: 1, opacity: 0.6, fillOpacity: 0 } });
+    var layerCatastro = L.geoJSON(null, { style: { color: "#ffffff", weight: 0.5, opacity: 0.4, fillOpacity: 0 }, onEachFeature: (f, l) => { if (f.properties.nc2) l.bindPopup("Nomenclatura: " + f.properties.nc2); } });
+
+    function loadGeo(url, layer) { fetch(url).then(r=>r.json()).then(d=>layer.addData(d)).catch(e=>console.error(e)); }
+    loadGeo('/api/barrios/geojson', layerBarrios);
+    loadGeo('/api/manzanas/geojson', layerManzanas);
+    loadGeo('/api/catastro/geojson', layerCatastro);
+
+    var layerPiletas = L.layerGroup().addTo(map);
+
+    L.control.layers(
+        { "Satelite": googleSat, "Calles": osm },
+        { "🔍 Piletas": layerPiletas, "💧 Red Agua": layerRedAgua, "🏘️ Barrios": layerBarrios, "🔲 Manzanas": layerManzanas, "📐 Catastro": layerCatastro },
+        { collapsed: true }
+    ).addTo(map);
+
+    // --- GESTIÓN DE ARCHIVOS ---
+    window.onload = loadFileList;
+
+    async function loadFileList() {
+        try {
+            const res = await fetch('/api/history/list');
+            const data = await res.json();
+            const select = document.getElementById('fileSelector');
+            select.innerHTML = '';
+            if (data.files.length === 0) {
+                select.add(new Option("Sin archivos", ""));
+                return;
+            }
+            data.files.forEach(f => select.add(new Option(f, f)));
+            changeDataset();
+        } catch (e) { console.error(e); }
+    }
+
+    function changeDataset() {
+        const filename = document.getElementById('fileSelector').value;
+        if (!filename) return;
+
+        const loader = document.getElementById('loading');
+        loader.style.display = 'inline-block';
+        document.getElementById('contador').innerText = 'Cargando...';
+        layerPiletas.clearLayers(); 
+
+        fetch(`/api/history/get/${filename}`).then(r=>r.text()).then(csvText => {
+            Papa.parse(csvText, {
+                header: true, skipEmptyLines: true,
+                complete: function(results) {
+                    processMapData(results.data);
+                    loader.style.display = 'none';
+                }
+            });
+        });
+    }
+
+    // --- PROCESAMIENTO INTELIGENTE DEL CSV ---
+    function processMapData(data) {
+        let count = 0;
+        let bounds = L.latLngBounds();
+
+        const formatDate = (isoStr) => {
+            if(!isoStr || isoStr === 'N/A') return 'N/A';
+            try {
+                const d = new Date(isoStr);
+                return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            } catch(e) { return isoStr; }
+        };
+
+        data.forEach(row => {
+            const get = (...keys) => {
+                for(let k of keys) {
+                    if(row[k]) return row[k]; 
+                    const foundKey = Object.keys(row).find(rk => rk.toLowerCase() === k.toLowerCase());
+                    if(foundKey && row[foundKey]) return row[foundKey];
+                }
+                return 'N/A';
+            };
+
+            let lat = parseFloat(get('lat', 'latitude'));
+            let lon = parseFloat(get('lon', 'longitude'));
+            let conf = parseFloat(get('confidence', 'confianza'));
+
+            if (!isNaN(lat) && !isNaN(lon)) {
+                count++;
+
+                let barrio = get('barrio', 'BARRIO', 'vecinal');
+                let nc = get('NC2', 'nc2', 'nomenclatura');
+                let idp = get('IDP', 'id', 'id_parcela');
+                let c = get('C', 'circ');
+                let s = get('S', 'sec');
+                let m = get('M', 'manz');
+                let p = get('P', 'parc');
+                let zvp = get('ZVP');
+                let zpu1 = get('ZPU1');
+                let fecha = get('detection_timestamp', 'timestamp', 'fecha');
+                
+                // Construcción del HTML del Popup (Modificado)
+                let popupContent = `
+                    <div class='info-box'>
+                        <h3>Pileta Detectada</h3>
+                        
+                        <div class="info-row"><span class="info-label">Barrio:</span> ${barrio}</div>
+                        <div class="info-row"><span class="info-label">Nomenclatura:</span> ${nc}</div>
+                        <div class="info-row"><span class="info-label">ID Parc:</span> ${idp}</div>
+
+                        <div class="grid-catastro">
+                            <div class="cat-item"><b>Circ</b>${c}</div>
+                            <div class="cat-item"><b>Sec</b>${s}</div>
+                            <div class="cat-item"><b>Manz</b>${m}</div>
+                            <div class="cat-item"><b>Parc</b>${p}</div>
+                        </div>
+
+                        <div class="info-row"><span class="info-label">Zonificación:</span> ${zvp} / ${zpu1}</div>
+                        <div class="info-row"><span class="info-label">Confianza:</span> ${(conf*100).toFixed(0)}%</div>
+                        <div class="info-row"><span class="info-label">Fecha:</span> ${formatDate(fecha)}</div>
+                        
+                        <div style="margin-top:5px; border-top:1px solid #eee; padding-top:3px; font-size:11px; color:#888; text-align: center;">
+                            Lat: ${lat.toFixed(6)} | Lon: ${lon.toFixed(6)}
+                        </div>
+                    </div>`;
+
+                let marker = L.circleMarker([lat, lon], {
+                    radius: 5, fillColor: "#00e5ff", color: "#0d00ff", weight: 2,
+                    opacity: 1, fillOpacity: 0.8, pane: 'piletasPane', interactive: true
+                }).bindPopup(popupContent);
+
+                layerPiletas.addLayer(marker);
+                bounds.extend([lat, lon]);
+            }
+        });
+
+        document.getElementById('contador').innerText = `${count} piletas`;
+        if (count > 0) map.fitBounds(bounds);
+    }
+
+    async function uploadFile() {
+        const input = document.getElementById('csvInput');
+        if (!input.files[0]) return;
+        const formData = new FormData();
+        formData.append('file', input.files[0]);
+
+        document.getElementById('contador').innerText = 'Subiendo...';
+        try {
+            const res = await fetch('/api/history/upload', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.success) { alert("Cargado!"); loadFileList(); } 
+            else alert("Error: " + data.error);
+        } catch(e) { alert("Error de red"); }
+        input.value = ''; 
+    }
+
+    async function deleteDataset() {
+        const f = document.getElementById('fileSelector').value;
+        if (!f || !confirm(`¿Borrar ${f}?`)) return;
+        try {
+            const res = await fetch(`/api/history/delete/${f}`, { method: 'DELETE' });
+            if ((await res.json()).success) { alert("Borrado"); loadFileList(); }
+        } catch(e) { alert("Error"); }
+    }
+</script>
+</body>
+</html>

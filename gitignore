@@ -1,0 +1,40 @@
+# Modelo entrenado (demasiado pesado para Git)
+resultados/
+*.pth
+
+# Datos geoespaciales locales (son de uso interno/municipal)
+data/
+
+# Archivos generados por el sistema en tiempo de ejecución
+*.json
+*.csv
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Entornos virtuales
+venv/
+.venv/
+env/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp

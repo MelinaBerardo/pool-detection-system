@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa Completo - Pool Detection</title>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4leaflet/1.0.2/proj4leaflet.min.js"></script>
+
+    <style>
+        body, html { height: 100%; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        #map { height: 100vh; width: 100vw; }
+        
+        /* Ajuste para el menú de capas si es muy largo */
+        .leaflet-control-layers-expanded .leaflet-control-layers-list {
+            max-height: 80vh; overflow-y: auto;
+        }
+        /* Etiquetas de barrios */
+        .barrio-label {
+            background: transparent; border: none; box-shadow: none;
+            font-weight: bold; color: #333; text-shadow: 1px 1px 0px #fff;
+        }
+        /* Botón de volver */
+        .back-btn {
+            position: absolute; top: 10px; left: 50px; z-index: 1000;
+            background: white; padding: 10px 15px; border-radius: 4px;
+            text-decoration: none; color: #333; font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3); border: 1px solid #ccc;
+            cursor: pointer;
+        }
+        .back-btn:hover { background: #f0f0f0; }
+        
+        /* Leyenda simple */
+        .legend {
+            position: absolute; bottom: 30px; left: 10px; z-index: 1000;
+            background: white; padding: 10px; border-radius: 5px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.2); font-size: 12px;
+        }
+        .legend-item { display: flex; align-items: center; margin-bottom: 5px; }
+        .color-box { width: 15px; height: 15px; margin-right: 8px; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <a href="/dashboard" class="back-btn">⬅ Volver al Dashboard</a>
+    
+    <div class="legend">
+        <strong>Confianza IA</strong>
+        <div class="legend-item"><div class="color-box" style="background:#10b981"></div>Alta (>85%)</div>
+        <div class="legend-item"><div class="color-box" style="background:#f59e0b"></div>Media (>70%)</div>
+        <div class="legend-item"><div class="color-box" style="background:#ef4444"></div>Baja (<70%)</div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script>
+        // 1. Inicializar Mapa
+        var map = L.map('map').setView([-33.125, -64.35], 13);
+        
+        // 2. Capa Base Satelital
+        
+        var googleSat = L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+            maxZoom: 19, subdomains: ['mt0','mt1','mt2','mt3'], attribution: 'Google Satellite'
+        }).addTo(map);
+
+        // 2. Capa Base Satelital (ESRI World Imagery)
+        //var esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          //  maxZoom: 19, 
+          //  attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
+      //  }).addTo(map);
+
+        // 3. PANE PARA PILETAS (Z-Index 550) - Para que se vean arriba de los barrios
+        map.createPane('piletasPane');
+        map.getPane('piletasPane').style.zIndex = 550;
+
+        // 4. RED DE AGUA (Configuración WMS + Proj4)
+        var crsRioCuarto = new L.Proj.CRS('EPSG:22174',
+            '+proj=tmerc +lat_0=-90 +lon_0=-63 +k=1 +x_0=4500000 +y_0=0 +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs',
+            { resolutions: [8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1, 0.5] }
+        );
+
+        var layerRedAgua = L.tileLayer.wms("/api/proxy/wms", {
+            layers: 'Red de agua', format: 'image/png', transparent: true, version: '1.1.1', uppercase: true,
+            crs: crsRioCuarto, attribution: "Datos: Municipalidad de Río Cuarto"
+        });
+
+        // 5. CAPAS VECTORIALES (Barrios, Manzanas, Catastro)
+        var layerBarrios = L.geoJSON(null, { 
+            style: { color: "#ff7800", weight: 2, opacity: 0.8, fillOpacity: 0.05, dashArray: '5, 5' },
+            onEachFeature: (f, l) => { 
+                if(f.properties.NOMBRE) l.bindTooltip(f.properties.NOMBRE, {direction:'center', className:'barrio-label', permanent:false}); 
+            }
+        });
+        var layerManzanas = L.geoJSON(null, { style: { color: "#ffff00", weight: 1, opacity: 0.6, fillOpacity: 0 } });
+        var layerCatastro = L.geoJSON(null, { 
+            style: { color: "#ffffff", weight: 0.5, opacity: 0.4, fillOpacity: 0 },
+            onEachFeature: (f, l) => { if(f.properties.nc2) l.bindPopup("<b>Nomenclatura:</b> " + f.properties.nc2); }
+        });
+
+        // Cargar datos del Backend
+        function loadContext(url, layer) { fetch(url).then(r=>r.json()).then(d=>layer.addData(d)); }
+        loadContext('/api/barrios/geojson', layerBarrios);
+        loadContext('/api/manzanas/geojson', layerManzanas);
+        loadContext('/api/catastro/geojson', layerCatastro);
+
+        // 6. CAPA DE DETECCIONES EN VIVO
+        var layerPiletas = L.layerGroup().addTo(map);
+
+        // Cargar detecciones actuales desde la memoria del sistema
+        fetch('/api/detections/all')
+            .then(r => r.json())
+            .then(data => {
+                const pools = data.detections || [];
+                console.log("Cargando " + pools.length + " detecciones...");
+                
+                pools.forEach(p => {
+                    const color = p.confidence >= 0.85 ? '#10b981' : (p.confidence >= 0.7 ? '#f59e0b' : '#ef4444');
+                    
+                    let content = `<b>Piscina Detectada</b><br>
+                                   Confianza: ${(p.confidence*100).toFixed(1)}%<br>
+                                   Bloque: ${p.block_id}`;
+                    if(p.area_m2) content += `<br>Área Aprox: ${p.area_m2} m²`;
+
+                    if (p.bbox_geographic) {
+                        // Dibujar recuadro si existe
+                        const bounds = [[p.bbox_geographic.north, p.bbox_geographic.west], [p.bbox_geographic.south, p.bbox_geographic.east]];
+                        L.rectangle(bounds, { color: color, weight: 2, fillOpacity: 0.4, pane: 'piletasPane' })
+                         .bindPopup(content).addTo(layerPiletas);
+                    } else {
+                        // Dibujar punto si no hay recuadro
+                        L.circleMarker([p.lat, p.lon], { radius: 4, color: color, fillColor: color, fillOpacity: 0.7, pane: 'piletasPane' })
+                         .bindPopup(content).addTo(layerPiletas);
+                    }
+                });
+                
+                // Centrar mapa si hay datos
+                if(pools.length > 0) map.fitBounds(layerPiletas.getBounds());
+            })
+            .catch(e => console.error("Error cargando detecciones:", e));
+
+        // 7. CONTROL DE CAPAS (Con Click Toggle)
+        var baseLayers = { "Satelite": googleSat };
+        var overlays = {
+            "🔍 Detecciones": layerPiletas,
+            "💧 Red de Agua (EMOS)": layerRedAgua,
+            "🏘️ Barrios": layerBarrios,
+            "🔲 Manzanas": layerManzanas,
+            "📐 Catastro": layerCatastro
+        };
+
+        var layerControl = L.control.layers(baseLayers, overlays, { collapsed: true }).addTo(map);
+
+        // Lógica para abrir/cerrar menú con Click
+        var container = layerControl.getContainer();
+        layerControl.expand = function() {}; layerControl.collapse = function() {}; // Anular hover
+        var btn = container.querySelector('.leaflet-control-layers-toggle');
+        
+        L.DomEvent.on(btn, 'click', function(e) {
+            L.DomEvent.stop(e);
+            if (L.DomUtil.hasClass(container, 'leaflet-control-layers-expanded')) L.DomUtil.removeClass(container, 'leaflet-control-layers-expanded');
+            else L.DomUtil.addClass(container, 'leaflet-control-layers-expanded');
+        });
+        map.on('click', function() { L.DomUtil.removeClass(container, 'leaflet-control-layers-expanded'); });
+
+    </script>
+</body>
+</html>
